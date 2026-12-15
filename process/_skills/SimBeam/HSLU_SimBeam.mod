@@ -29,6 +29,13 @@ MODULE HSLU_SimBeam
 
     PERS string sim_geometry_folder := "";
     PERS string sim_tool_name := "";
+    !
+    ! Befehl für den BeamSimulator (v2), gesetzt von r_HSLU_SimBeamCmd und mit
+    ! do_SC_Activate ausgelöst. Leer = bisheriges Activate (L/E raw).
+    !   load:<Datei>    gehaltenes Teil durch Datei ersetzen (Flanschsystem)
+    !   pick:<Datei>    zuletzt abgelegtes Teil entfernen, Datei anhängen (Umgreifen)
+    !   scene:<Ordner>  alle STLs im Unterordner anhängen und sofort ablegen (Bauzustand)
+    PERS string sim_cmd := "";
 
 
     !************************************************
@@ -44,6 +51,7 @@ MODULE HSLU_SimBeam
         nLayer := bm_RRC_RecBufferRob{n_RRC_ChaNr,n_RRC_ReadPtrRecBuf}.Data.V1;
         nElement := bm_RRC_RecBufferRob{n_RRC_ChaNr,n_RRC_ReadPtrRecBuf}.Data.V2;
         !
+        sim_cmd := "";
         IF NOT RobOS() THEN
             SetGO go_SC_ElementID, nElement;
             SetGO go_SC_LayerID, nLayer;
@@ -175,6 +183,35 @@ MODULE HSLU_SimBeam
             PulseDO\PLength:=0.2, do_SC_Reset;
             WaitTime 0.2;
         ENDIF
+        !
+        ! Feedback
+        IF bm_RRC_RecBufferRob{n_RRC_ChaNr,n_RRC_ReadPtrRecBuf}.Data.F_Lev>0 THEN
+            TEST bm_RRC_RecBufferRob{n_RRC_ChaNr,n_RRC_ReadPtrRecBuf}.Data.F_Lev
+            CASE 1:
+                r_RRC_FDone;
+            DEFAULT:
+                r_RRC_FError;
+            ENDTEST
+            r_RRC_MovMsgToSenBufRob n_RRC_ChaNr;
+        ENDIF
+        RETURN;
+    ERROR
+        ! Placeholder for Error Code...
+    ENDPROC
+
+    !************************************************
+    ! Function    :     SimBeamCmd
+    ! Description :     Befehl an den BeamSimulator v2 (St1, siehe sim_cmd)
+    !******************** HSLU **********************
+    !
+    PROC r_HSLU_SimBeamCmd()
+        !
+        sim_cmd := bm_RRC_RecBufferRob{n_RRC_ChaNr,n_RRC_ReadPtrRecBuf}.Data.St1;
+        IF NOT RobOS() THEN
+            PulseDO\PLength:=0.2, do_SC_Activate;
+            WaitTime 0.5;
+        ENDIF
+        sim_cmd := "";
         !
         ! Feedback
         IF bm_RRC_RecBufferRob{n_RRC_ChaNr,n_RRC_ReadPtrRecBuf}.Data.F_Lev>0 THEN

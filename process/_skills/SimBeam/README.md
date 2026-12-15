@@ -73,3 +73,8 @@ All STLs are in grip-center-relative coordinates (origin = centerline midpoint),
 so the SmartComponent can attach them at the gripper TCP without further
 transforms. Produced by the `ExportFacade` Grasshopper component
 (`design/gh_python/ExportFacade.py`) alongside the fab_data JSON.
+
+## v2: `sim_beam_cmd(r1, "load:<Datei>" | "pick:<Datei>" | "scene:<Ordner>")`
+
+Siehe `robotstudio/BeamSimulator/README.md`, Abschnitt v2. RAPID: `r_HSLU_SimBeamCmd`,
+PERS `sim_cmd`. Bestehende Funktionen unverändert.

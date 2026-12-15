@@ -52,6 +52,7 @@ namespace BeamSimulator
         private const string RAPID_MODULE = "HSLU_SimBeam";
         private const string PERS_GEOMETRY_FOLDER = "sim_geometry_folder";
         private const string PERS_TOOL_NAME = "sim_tool_name";
+        private const string PERS_CMD = "sim_cmd";      // v2: Befehl load:/pick:/scene:
 
         // Per-station GeometryFolder cache: %APPDATA%\HSLU_BeamSimulator\station_paths.txt
         // Format: <station_path>\t<geometry_folder>\n
@@ -158,7 +159,12 @@ namespace BeamSimulator
             switch (signal.Name)
             {
                 case "do_SC_Activate":
-                    HandleActivate(component);
+                    // v2: steht ein Befehl in sim_cmd, diesen ausführen, sonst wie bisher
+                    string cmd = ReadPersString(RAPID_MODULE, PERS_CMD);
+                    if (!string.IsNullOrEmpty(cmd))
+                        HandleCommand(component, cmd);
+                    else
+                        HandleActivate(component);
                     break;
                 case "do_SC_SwapCutA":
                     HandleSwapCut(component, "cutA");
@@ -236,6 +242,91 @@ namespace BeamSimulator
             catch (Exception ex)
             {
                 LogWarning($"Activate exception: {ex.Message}");
+            }
+        }
+
+        // ============================================================
+        // v2: Befehle aus sim_cmd (load:/pick:/scene:)
+        // STLs im Flanschsystem; mit sim_tool_name "tool0" ist der Offset die Einheit.
+        // ============================================================
+
+        private void HandleCommand(SmartComponent component, string cmd)
+        {
+            try
+            {
+                Logger.AddMessage(new LogMessage($"BeamSimulator: Befehl '{cmd}'"));
+                int sep = cmd.IndexOf(':');
+                string verb = sep > 0 ? cmd.Substring(0, sep).Trim().ToLowerInvariant() : cmd.Trim().ToLowerInvariant();
+                string arg = sep > 0 ? cmd.Substring(sep + 1).Trim() : "";
+                string folder = (component.StateCache[KEY_RUNTIME_FOLDER] as string)
+                    ?? component.Properties["GeometryFolder"].Value as string;
+                if (string.IsNullOrEmpty(folder))
+                {
+                    LogWarning("GeometryFolder not set");
+                    PulseReady(component);
+                    return;
+                }
+                Mechanism mech = FindMechanism(component);
+                var placedBeams = component.StateCache[KEY_PLACED_BEAMS] as List<Part>;
+
+                if (verb == "pick" && placedBeams != null && placedBeams.Count > 0)
+                {
+                    // Umgreifen: das eben abgelegte Teil wird wieder aufgenommen
+                    Part last = placedBeams[placedBeams.Count - 1];
+                    placedBeams.RemoveAt(placedBeams.Count - 1);
+                    RemoveFromAnyParent(component, last);
+                    try { last.Delete(); } catch { }
+                }
+
+                if (verb == "load" || verb == "pick")
+                {
+                    Part old = component.StateCache[KEY_CURRENT_PART] as Part;
+                    if (old != null)
+                        DetachAndDelete(component, mech, old);
+                    component.StateCache[KEY_CURRENT_PART] = null;
+                    Part part = LoadStl(component, Path.Combine(folder, arg));
+                    if (part != null)
+                    {
+                        AttachToGripper(component, part);
+                        component.StateCache[KEY_CURRENT_PART] = part;
+                        component.StateCache[KEY_CURRENT_STAGE] = arg;
+                    }
+                }
+                else if (verb == "scene")
+                {
+                    // Bauzustand: STLs im Flanschsystem der aktuellen Stellung; anhängen und
+                    // sofort ablegen, damit sie in der Welt stehen bleiben
+                    string dir = Path.Combine(folder, arg);
+                    if (!Directory.Exists(dir))
+                        LogWarning($"Scene folder not found: {dir}");
+                    else
+                    {
+                        string[] files = Directory.GetFiles(dir, "*.stl");
+                        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                        foreach (string f in files)
+                        {
+                            Part part = LoadStl(component, f);
+                            if (part == null || mech == null)
+                                continue;
+                            mech.AttachToFlange(part, true, GetToolOffset(component));
+                            Matrix4 world = part.Transform.GlobalMatrix;
+                            try { mech.GetFlange(0).Detach(part); } catch { }
+                            ReparentToPlaced(component, part);
+                            try { part.Transform.GlobalMatrix = world; } catch { }
+                            placedBeams?.Add(part);
+                        }
+                        Logger.AddMessage(new LogMessage($"BeamSimulator: Scene '{arg}' geladen ({files.Length} Teile)"));
+                    }
+                }
+                else if (verb != "pick")
+                {
+                    LogWarning($"Unbekannter Befehl: {cmd}");
+                }
+                PulseReady(component);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"Command exception: {ex.Message}");
             }
         }
 
@@ -549,6 +640,8 @@ namespace BeamSimulator
             {
                 string toolName = (component.StateCache[KEY_RUNTIME_TOOL] as string)
                     ?? component.Properties["ToolName"].Value as string;
+                if (string.Equals(toolName, "tool0", StringComparison.OrdinalIgnoreCase))
+                    return Matrix4.Identity;       // v2: STLs im Flanschsystem
                 Station station = Station.ActiveStation;
 
                 if (station != null && !string.IsNullOrEmpty(toolName))

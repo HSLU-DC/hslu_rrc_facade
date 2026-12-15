@@ -148,3 +148,17 @@ def sim_beam_reset(
         [],
     )
     r1.send_and_wait(cmd)
+
+
+def sim_beam_cmd(r1, command: str, *, dry_run: bool = False) -> None:
+    """Befehl an den BeamSimulator v2 (RAPID r_HSLU_SimBeamCmd, PERS sim_cmd).
+
+    command: ``load:<Datei>``, ``pick:<Datei>`` oder ``scene:<Ordner>``, Dateien relativ zum
+    Geometrieordner (siehe sim_beam_reset). RAPID-Strings sind auf 80 Zeichen begrenzt.
+    """
+    if len(command) > 80:
+        raise ValueError("SimBeam-Befehl länger als 80 Zeichen: " + command)
+    if dry_run or r1 is None:
+        print(f"[SIM-BEAM] {command}")
+        return
+    r1.send_and_wait(rrc.CustomInstruction("r_HSLU_SimBeamCmd", [command], []))

@@ -118,3 +118,21 @@ All meshes are expressed in grip-center-relative coordinates (origin =
 centerline midpoint). The Grasshopper component
 `design/gh_python/ExportFacade.py` produces them alongside the fab_data
 JSON.
+
+## v2: Befehle über `sim_cmd` (2026-12)
+
+Für Abläufe mit beliebig vielen Zwischenzuständen, Umgreifen und einem Bauzustand
+(fabplanner, Swissbau). Keine neuen Signale: RAPID `r_HSLU_SimBeamCmd` schreibt den
+Befehl in die PERS `sim_cmd` und pulst `do_SC_Activate`. Ist `sim_cmd` leer, läuft das
+bisherige Activate (Facade unverändert).
+
+| Befehl | Wirkung |
+|---|---|
+| `load:<Datei>` | gehaltenes Teil durch die Datei ersetzen, am Flansch anhängen |
+| `pick:<Datei>` | zuletzt abgelegtes Teil entfernen, Datei anhängen (Umgreifen an einer Station) |
+| `scene:<Ordner>` | alle STLs im Unterordner anhängen und sofort ablegen (Bauzustand, PlacedGroup) |
+
+Dateien relativ zum Geometrieordner. Mit `sim_tool_name = "tool0"` (über
+`sim_beam_reset(tool_name="tool0")`) ist der Offset die Einheit: STLs im Flanschsystem.
+Für `scene` liegen die STLs im Flanschsystem der Stellung, in der der Befehl kommt.
+RAPID-Strings: höchstens 80 Zeichen.
